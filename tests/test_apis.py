@@ -62,8 +62,8 @@ def test_every_host_the_package_names_is_on_a_card():
     statistics' server and NVIDIA's, said in the page's words)."""
     on_cards = " ".join(" ".join([a.base, a.about, *(x.url for x in a.links), *(x.docs for x in a.areas),
                                   *(c.docs for c in a.calls)]) for a in vllm.MACHINE.apis)
-    named = {*release.HOSTS, *release.ASSET_HOSTS, urlsplit(release.HUB).hostname, "stats.vllm.ai",
-             "edge.urm.nvidia.com"}
+    named = {*release.HOSTS, *release.ASSET_HOSTS, urlsplit(release.HUB).hostname, *release.HUB_STORAGE,
+             "stats.vllm.ai", "edge.urm.nvidia.com"}
     assert all(host in on_cards for host in named), [h for h in named if h not in on_cards]
     for source in (release.uv_source(), release.wheel_source()):
         assert urlsplit(source.url).hostname in release.HOSTS and set(source.hosts) <= set(release.HOSTS)
@@ -74,6 +74,27 @@ def test_no_outside_address_is_written_but_in_apis_and_release():
         if path.name in ("apis.py", "release.py"):
             continue
         assert not ADDRESS.search(path.read_text(encoding="utf-8")), path.name
+
+
+def test_the_server_card_says_what_its_key_does_not_guard():
+    auth = card(cards.SERVER).auth
+    assert "/v1, /v2, /inference and /cohere" in auth
+    assert all(path in auth for path in ("/invocations", "/pause", "/abort_requests", "/update_weights"))
+    calls = {c.name: c for c in card(cards.SERVER).calls}
+    assert calls["POST /update_weights"].writes and calls["POST /abort_requests"].writes
+    assert not calls["POST /update_weights"].used and not calls["POST /abort_requests"].used
+
+
+def test_the_readme_says_as_unconfirmed_what_only_a_real_run_shows():
+    """What rests on the makers' sources or on one answer read is listed under "Not yet confirmed by a real run", not
+    stated as fact: what uv writes outside the install's folder (uv's source alone: figures/uv.md N5), the hosts a
+    model's files come from (the Hub names them per request: figures/vllm.md Not read 7) and the install's peak on
+    disk. The 40 rows of the figures are the files read, not the largest."""
+    text = (SRC.parent.parent / "README.md").read_text(encoding="utf-8")
+    unconfirmed = text.split("## Not yet confirmed by a real run", 1)[1].split("\n## ", 1)[0]
+    for said in ("writes nothing outside the install's folder", *release.HUB_STORAGE, "at its peak"):
+        assert said in unconfirmed, said
+    assert "40 largest files" not in text and "the 40 files read" in text
 
 
 def test_no_line_is_longer_than_120_characters():

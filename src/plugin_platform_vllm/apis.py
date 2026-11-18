@@ -40,7 +40,8 @@ VLLM_SERVER = Api(
     base="http://127.0.0.1:8000 (an instance's own address: this machine's port, or another machine's address)",
     version="vLLM 0.33.0's OpenAI-compatible server",
     auth=("its key as a bearer where it was started with one (VLLM_API_KEY), asked only under /v1, /v2, /inference "
-          "and /cohere: /invocations, /tokenize, /metrics and /pause answer without it; none by default"),
+          "and /cohere: /invocations, /tokenize, /metrics, /pause, /abort_requests and /update_weights, among others, "
+          "answer without it; none by default"),
     limits="one model a server, which holds its share of the GPU's memory from its start to its stop",
     costs="none: vLLM is free software (Apache-2.0)",
     links=(
@@ -72,8 +73,9 @@ VLLM_SERVER = Api(
         Area("Tokenizer", "POST /tokenize and /detokenize, without its key", DOC + "serving/online_serving/"),
         Area("Metrics", "GET /metrics: Prometheus' text, without its key", DOC + "usage/metrics/"),
         Area("Invocations", "POST /invocations: the same inference as /v1, without its key", DOC + "usage/security/"),
-        Area("Pause and sleep", "pause and resume; sleep and wake only in its development mode, which opens "
-                                "unguarded endpoints", DOC + "serving/online_serving/"),
+        Area("Operational controls", "pause and resume, requests under way aborted and the model's weights replaced, "
+                                     "without its key; sleep and wake only in its development mode, which opens "
+                                     "unguarded endpoints", DOC + "usage/security/"),
         Area("Its API pages", "/docs and /redoc, FastAPI's own, which load scripts from the internet in a browser",
              DOC + "serving/online_serving/", covered="switched off at a start here (--disable-fastapi-docs)"),
     ),
@@ -100,9 +102,13 @@ VLLM_SERVER = Api(
              docs=DOC + "serving/online_serving/openai_compatible_server/"),
         Call("POST /invocations", "the same inference as /v1, unguarded by its key", "Invocations",
              docs=DOC + "usage/security/"),
-        Call("POST /pause", "generation paused (answered 503) until /resume", "Pause and sleep",
-             docs=DOC + "serving/online_serving/", writes=True),
-        Call("POST /sleep", "the weights moved to memory or dropped (development mode only)", "Pause and sleep",
+        Call("POST /pause", "generation paused (answered 503) until /resume, without its key", "Operational controls",
+             docs=DOC + "usage/security/", writes=True),
+        Call("POST /abort_requests", "the requests under way ended, without its key", "Operational controls",
+             docs=DOC + "usage/security/", writes=True),
+        Call("POST /update_weights", "the model's weights replaced, without its key", "Operational controls",
+             docs=DOC + "usage/security/", writes=True),
+        Call("POST /sleep", "the weights moved to memory or dropped (development mode only)", "Operational controls",
              docs=DOC + "serving/online_serving/", writes=True),
         Call("GET /load", "requests on the GPU, counted with --enable-server-load-tracking", "Health and version",
              docs=DOC + "serving/online_serving/"),
@@ -283,7 +289,9 @@ HUB_API = Api(
     name=HUB, maker="Hugging Face", kind="rest",
     about=("The Hugging Face Hub's own API: its models, datasets and spaces, their files and their cards. The plugin "
            "asks it, when a model is looked up, for the model's card data (its licence), its gate and its files, and "
-           "for its exact size, before anything is downloaded."),
+           "for its exact size, before anything is downloaded. A download's files it sends on to the storage it "
+           f"names per request ({' and '.join(release.HUB_STORAGE)} when this plugin was built), which hf reaches; "
+           "the plugin itself asks huggingface.co alone."),
     base=release.HUB,
     version="the Hub's API as its OpenAPI specification gives it (2026-11-16); the model information path is the "
             "client library's",

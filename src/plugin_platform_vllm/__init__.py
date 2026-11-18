@@ -35,7 +35,7 @@ From the command line (reads only): python -m plugin_platform_vllm status | serv
 from __future__ import annotations
 
 from liminal_libs.machines import children
-from liminal_libs.machines.ai import HIDDEN, Installed, Package
+from liminal_libs.machines.ai import HIDDEN, Installed, Package, Refusal
 from liminal_libs.machines.endpoint import Endpoint
 from liminal_libs.machines.modelserver import Instance, ModelServer, Seen, ServerRun
 from liminal_libs.sources.keys import KeyVar
@@ -56,7 +56,7 @@ TOKEN = KeyVar("LIMINAL_AI_VLLM_HF_TOKEN", label="Hugging Face token",
 
 class VllmRun(ServerRun):
     """The plugin's run state (the base's and more): the lookups kept, the last name looked up, the models folder as
-    last read, the download under way, the Hub's last answer."""
+    last read, the download under way and its panel, the Hub's last answer."""
 
     def __init__(self):
         super().__init__()
@@ -64,6 +64,9 @@ class VllmRun(ServerRun):
         self.last = ""  # the name last looked up (the search box shows it)
         self.cache: tuple | None = None  # (when, [models.Entry])
         self.pulling = ""  # the repository being downloaded
+        # its panel (its job's Output, or a panel of models'), cancelled when the plugin is turned off or the platform
+        # stops: a slot of its own, since the base's (`job`) is an install's, emptied by every install or uninstall
+        self.pull_panel = None
         self.hub: dict = {}  # the Hub's last answer, as Endpoint.seen said it
         self.libc: tuple | None = None  # this Linux's C library as Python read it (release.runs_here), once
 
@@ -123,6 +126,47 @@ class VllmPlugin(ModelServer):
 
     def systemd_runs(self) -> bool:
         return bool(self.here.systemd())
+
+    def install(self, accept_licence=False, log=None) -> dict:
+        """vLLM installed (or updated to the pinned 0.33.0) into this plugin's folder, as a job: the base's, refused
+        first while a model is being downloaded (vLLM's own hf runs from the environment an install replaces)."""
+        busy = models.downloading(self)
+        if busy:
+            raise Refusal(busy)
+        return super().install(accept_licence, log)
+
+    def uninstall(self, accept_removal=False) -> dict:
+        """vLLM removed from this plugin's folder, asked twice: the base's, refused first while a model is being
+        downloaded (vLLM's own hf runs from the folder an uninstall removes)."""
+        busy = models.downloading(self)
+        if busy:
+            raise Refusal(busy)
+        return super().uninstall(accept_removal)
+
+    def status(self) -> dict:
+        """Its Main (the base's: the install, its instances, main_more), Install… and Uninstall… disabled while a
+        model is being downloaded, the download said as why."""
+        out = super().status()
+        busy = models.downloading(self)
+        if busy:
+            for action in out.get("actions") or ():
+                if (isinstance(action, dict) and action.get("form") in ("ai-install", "ai-uninstall")
+                        and not action.get("disabled")):
+                    action.update(disabled=True, note=busy)
+        return out
+
+    def app_stopping(self) -> None:
+        """The platform stops, or the plugin is turned off (its detach asks this): a download under way asked to stop,
+        as the page's Cancel asks it (what came stays in the models folder), then the servers a click started stopped
+        (the base's). It bears a second call."""
+        with self._rt.lock:
+            panel = self._rt.pull_panel
+        if panel is not None:
+            try:
+                panel.cancel()
+            except Exception:  # noqa: BLE001 - a panel that takes no cancel: the download ends by itself
+                pass
+        super().app_stopping()
 
     # -- what a model server says -------------------------------------------------------------------------------------
     def launch(self, instance: Instance, key: str = "") -> children.Launch:

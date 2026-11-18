@@ -6,14 +6,19 @@ deleted (refused while served or downloading); and what fits a server's share of
 from __future__ import annotations
 
 import json
+import os
+import threading
+import time
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from liminal_libs import instances
+from liminal_libs import instances, mounts
 from liminal_libs.machines import gpu
 from liminal_libs.machines.ai import ACCEPT_LICENCE, HIDDEN
-from plugin_platform_vllm import models
+from liminal_libs.machines.terminal import Cancelled
+from plugin_platform_vllm import models, release
 
 from conftest import TOKEN, Panel, data, make_install, make_model
 
@@ -194,7 +199,8 @@ def test_the_download_runs_vllms_hf_with_its_whole_environment(world):
     panel = Panel()
 
     def download(argv, env):
-        assert p._rt.pulling == REPO and p._rt.job is panel  # a detach cancels it, as the page's Cancel does
+        assert p._rt.pulling == REPO and p._rt.pull_panel is panel  # a detach cancels it, as the page's Cancel does
+        assert p._rt.job is None  # (the base's slot is an install's: a refused one empties it)
         make_model(p, REPO)
 
     world.streamer.effects["hf download"] = download
@@ -212,7 +218,8 @@ def test_the_download_runs_vllms_hf_with_its_whole_environment(world):
                  "LIMINAL_PLATFORM_DIR", "TRANSFORMERS_CACHE"):
         assert name not in env, name
     assert run["timeout"] == models.PULL_S and panel.lines[0].startswith(f"{REPO} is downloaded from huggingface.co")
-    assert p._rt.pulling == "" and p._rt.job is None and models.cached(p, REPO) is not None
+    assert run["cwd"] == str(models.hub(p))
+    assert p._rt.pulling == "" and p._rt.pull_panel is None and models.cached(p, REPO) is not None
 
 
 def test_a_kept_token_goes_to_hf_by_environment_and_out_of_its_lines(world):
@@ -248,7 +255,7 @@ def test_a_cancelled_download_keeps_what_came_and_says_where(world):
     world.streamer.cancel_at = "hf download"
     answer = p.pull(REPO, accept_licence=True, log=Panel())
     assert answer["ok"] is False and answer["said"].startswith(f"cancelled: what came of {REPO} stays in")
-    assert p._rt.pulling == "" and p._rt.job is None
+    assert p._rt.pulling == "" and p._rt.pull_panel is None
 
 
 def test_its_progress_is_said_from_the_folders_bytes(world, monkeypatch):
@@ -267,6 +274,149 @@ def test_its_progress_is_said_from_the_folders_bytes(world, monkeypatch):
     world.streamer.effects["hf download"] = download
     p.pull(REPO, accept_licence=True, log=panel)
     assert any(line.startswith(f"{REPO}: ") and "of 1.4 GB" in line for line in panel.lines)
+
+
+def found_vllm(world, tmp_path, version="0.32.1") -> Path:
+    """A vllm of the user's own on PATH: its environment's bin/vllm and bin/hf, and its dist-info."""
+    venv = tmp_path / "users-venv"
+    (venv / "bin").mkdir(parents=True)
+    for name in ("vllm", "hf"):
+        (venv / "bin" / name).write_text("", encoding="utf-8")
+    (venv / "lib" / "python3.12" / "site-packages" / f"vllm-{version}.dist-info").mkdir(parents=True)
+    world.found["vllm"] = str(venv / "bin" / "vllm")
+    return venv
+
+
+def test_with_a_vllm_of_the_users_own_hf_is_started_in_a_folder_that_is_there(world, tmp_path):
+    """A found install makes nothing of the plugin's folder (no app/, and logs/ and run/ come with a start), so the
+    download makes its models folder before hf is started there: a working folder that is not there is a Popen that
+    fails ("could not run: No such file or directory")."""
+    found_vllm(world, tmp_path)
+    p = world.plugin()
+    hub(world)
+    p.find(REPO)
+    assert p.installed().how == "found" and not p.home.exists()
+    there = []
+
+    def download(argv, env):
+        cwd = world.streamer.ran[-1]["cwd"]
+        there.append(bool(cwd) and os.path.isdir(cwd))
+        make_model(p, REPO)
+
+    world.streamer.effects["hf download"] = download
+    answer = p.pull(REPO, accept_licence=True, log=Panel())
+    assert there == [True] and world.streamer.run_of("hf download")["cwd"] == str(models.hub(p))
+    assert answer["ok"] is True, answer["said"]
+
+
+def waiting_streamer(seen: dict, started: threading.Event):
+    """An hf that downloads until it is cancelled (3 s at most): whether its cancel was seen, in `seen`."""
+    def streamer(argv, line, *, env, cwd=None, timeout=None, cancel=None):
+        started.set()
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            if cancel is not None and cancel():
+                seen["cancelled"] = True
+                raise Cancelled("hf download was cancelled: ended with what it started")
+            time.sleep(0.01)
+        seen["cancelled"] = False
+        return 0
+    return streamer
+
+
+@pytest.mark.parametrize("refused_first", [False, True])
+def test_turning_the_plugin_off_cancels_a_download_even_after_a_refused_uninstall(world, refused_first):
+    """A download keeps its panel in a slot of its own, which a refused Uninstall… (or Install…) does not empty: the
+    base's slot is an install's, emptied whenever one is asked. Turned off, the plugin cancels it, so no hf runs on in
+    its folder after it."""
+    seen, started = {}, threading.Event()
+    p = looked_up(world, streamer=waiting_streamer(seen, started))
+    panel, out = Panel(), {}
+    pull = threading.Thread(target=lambda: out.update(answer=p.pull(REPO, accept_licence=True, log=panel)),
+                            name="test-pull", daemon=True)
+    pull.start()
+    try:
+        assert started.wait(5)
+        if refused_first:
+            refusal(lambda: p.uninstall(accept_removal=True))
+        p.detach()
+    finally:
+        pull.join(10)
+    assert seen["cancelled"] is True
+    assert out["answer"]["said"].startswith(f"cancelled: what came of {REPO}") and p._rt.pull_panel is None
+
+
+def test_install_and_uninstall_wait_for_a_download_and_say_why(world):
+    p = world.plugin()
+    make_install(p, "0.32.0")  # an older pin of this plugin's: Update… and Uninstall… are offered
+    p._rt.pulling = REPO
+    actions = {a["form"]: a for a in p.status()["actions"] if a.get("form")}
+    for form in ("ai-install", "ai-uninstall"):
+        assert actions[form]["disabled"] and actions[form]["note"].startswith(f"{REPO} is being downloaded"), form
+        assert "Cancel it in its panel first" in actions[form]["note"]
+    assert refusal(lambda: p.install(accept_licence=True)).args[0].startswith(f"{REPO} is being downloaded")
+    assert refusal(lambda: p.uninstall(accept_removal=True)).args[0].startswith(f"{REPO} is being downloaded")
+    p._rt.pulling = ""
+    actions = {a["form"]: a for a in p.status()["actions"] if a.get("form")}
+    assert not actions["ai-install"].get("disabled") and not actions["ai-uninstall"].get("disabled")
+    assert world.streamer.ran == [] and world.opener.asked == []
+
+
+def tables_of(page: dict) -> dict:
+    return {t["title"]: t for t in page["tables"]}
+
+
+def test_a_folder_on_another_systems_drive_takes_no_download_and_no_delete(world, monkeypatch):
+    """Each system keeps its own models on its own disk: with the plugin's folder on another system's drive (Linux's
+    LIMINAL_PLATFORM_DIR under /mnt/c), a download and a delete are refused in the words Install and Start use, and
+    their buttons say so, before anything is run or removed."""
+    p = looked_up(world)
+    make_model(p, REPO)
+    monkeypatch.setattr(mounts, "foreign", lambda path, *a, **k: True)
+    words = p.home_problem()
+    assert words and refusal(lambda: p.pull(REPO, accept_licence=True)).args[0] == words
+    assert refusal(lambda: p.delete_model(REPO)).args[0] == words
+    page = tables_of(p.models())
+    cell = page["Find a model"]["rows"][0][-1]
+    assert cell["disabled"] and cell["note"] == words
+    row = page["Downloaded here"]["rows"][0]
+    assert row[4]["disabled"] and row[5]["disabled"] and row[5]["note"] == words
+    assert world.streamer.ran == [] and models.cached(p, REPO) is not None
+
+
+def test_a_models_folder_leading_onto_another_systems_drive_is_refused_in_words(world, monkeypatch):
+    """The plugin's folder is this system's, its models folder a link onto another's: refused in words (mounts'
+    own), never a fault out of the hook."""
+    p = looked_up(world)
+    make_model(p, REPO)
+    monkeypatch.setattr(mounts, "foreign", lambda path, *a, **k: "models" in Path(str(path)).parts)
+    assert p.home_problem() == ""
+    for ask in (lambda: p.delete_model(REPO), lambda: p.pull(REPO, accept_licence=True)):
+        assert "is on another system's drive" in refusal(ask).args[0]
+    assert world.streamer.ran == [] and models.cached(p, REPO) is not None
+
+
+def test_a_vllm_of_the_users_own_through_a_link_downloads_with_the_hf_of_its_environment(world, tmp_path):
+    """pipx and `uv tool` put a link to vllm in ~/.local/bin and leave hf in the tool's own environment: hf is looked
+    for beside the program the link leads to as well."""
+    venv = found_vllm(world, tmp_path)
+    links = tmp_path / "local-bin"
+    links.mkdir()
+    try:
+        os.symlink(venv / "bin" / "vllm", links / "vllm")
+    except (OSError, NotImplementedError):
+        pytest.skip("this system makes no links for a test")
+    world.found["vllm"] = str(links / "vllm")
+    p = world.plugin()
+    hub(world)
+    p.find(REPO)
+    have = p.installed()
+    assert (have.how, have.version, have.path) == ("found", "0.32.1", str(links / "vllm"))
+    hf = Path(os.path.realpath(venv / "bin" / "hf"))
+    assert release.hf_of(have) == hf
+    world.streamer.effects["hf download"] = lambda argv, env: make_model(p, REPO)
+    answer = p.pull(REPO, accept_licence=True, log=Panel())
+    assert answer["ok"] is True and world.streamer.run_of("hf download")["argv"][0] == str(hf)
 
 
 # -- the models folder -------------------------------------------------------------------------------------------------

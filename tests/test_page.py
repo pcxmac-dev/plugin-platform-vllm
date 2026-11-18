@@ -109,13 +109,73 @@ def test_serve_it_changes_a_local_instance_shown_and_waits_while_it_runs(world):
     p = ready(world)
     p.add_instance("default", "local")
     row = table(p.models(), "Downloaded here")["rows"][0]
-    assert row[4]["form"] == "ai-change" and row[4]["values"] == {"name": "default", "model": REPO}
-    assert not row[4].get("disabled")
+    assert row[4]["form"] == "ai-change" and not row[4].get("disabled")
+    assert row[4]["values"] == {"name": "default", "port": 8000, "model": REPO, "served": None, "context": None}
     p.change_instance("default", None, None, False, REPO)
-    p.start("default")
     row = table(p.models(), "Downloaded here")["rows"][0]
-    assert row[4]["disabled"] and "stop default first" in row[4]["note"]
+    assert row[4]["disabled"] and "default is set to serve it already" in row[4]["note"]
+    make_model(p, "Org/Other-1B")
+    p.start("default")
+    rows_now = {r[0]["text"]: r for r in table(p.models(), "Downloaded here")["rows"]}
+    assert rows_now["Org/Other-1B"][4]["disabled"] and "stop default first" in rows_now["Org/Other-1B"][4]["note"]
+    row = rows_now[REPO]
     assert row[3] == "default (running)" and row[5]["disabled"] and "stop default first" in row[5]["note"]
+
+
+def opened(form: dict, values: dict) -> dict:
+    """A form as the platform's page opens it from a button (platform.js openForm): each field's value the button's,
+    else the field's own, a choice's first otherwise."""
+    out = {}
+    for x in form["fields"]:
+        v = values[x["name"]] if x["name"] in values else x.get("value")
+        if v is None and x.get("type") == "choice" and x.get("choices"):
+            v = x["choices"][0]["value"]
+        out[x["name"]] = v
+    return out
+
+
+def sent(form: dict, values: dict, accepted=()) -> list:
+    """The hook's arguments as the page sends them (platform.js argsOf, then JSON): an accept true only once accepted,
+    a field not shown (its `when` not met) or left empty None, a number as a number (a whole one as an int)."""
+    def shown(x) -> bool:
+        when = x.get("when")
+        if not isinstance(when, dict):
+            return True
+        return all(str(values.get(k) if values.get(k) is not None else "") in [str(v) for v in
+                                                                              (w if isinstance(w, list) else [w])]
+                   for k, w in when.items())
+
+    args = []
+    for x in form["fields"]:
+        v = values.get(x["name"])
+        if x.get("type") == "accept":
+            args.append(x["name"] in accepted)
+        elif not shown(x) or v is None or v == "":
+            args.append(None)
+        elif x.get("type") == "number":
+            n = float(v)
+            args.append(int(n) if n.is_integer() else n)
+        else:
+            args.append(v)
+    return args
+
+
+def test_serve_it_keeps_the_instances_own_port_and_lets_the_models_own_settings_follow(world):
+    """Serve it… is Change… of the instance shown with the model filled in, as the page opens the form and sends it:
+    its port, its share of the card and its tool call parser stay its own; the name it answers to and its context
+    length are left empty, so they follow the new model (its own name and its own length)."""
+    p = ready(world)
+    make_model(p, "Org/Other-1B")
+    p.add_instance("small", "local", None, 8001, False, REPO, "qwen-small", 60, 32768, "hermes")
+    cell = next(r for r in table(p.models(), "Downloaded here")["rows"] if r[0]["text"] == "Org/Other-1B")[4]
+    assert cell["form"] == "ai-change" and not cell.get("disabled") and "8001" in cell["note"]
+    form = next(f for f in p.status()["forms"] if f["id"] == "ai-change")
+    assert p.change_instance(*sent(form, opened(form, cell["values"])))["ok"] is True
+    now = p.instance("small")
+    assert now.port == 8001 and now.settings == {"model": "Org/Other-1B", "share": 60, "tools": "hermes"}
+    argv = list(p.launch(now).argv)
+    assert argv[argv.index("--port") + 1] == "8001" and argv[argv.index("--served-model-name") + 1] == "other-1b"
+    assert "--max-model-len" not in argv and argv[argv.index("--tool-call-parser") + 1] == "hermes"
 
 
 def test_a_download_is_offered_only_once_vllm_is_installed(world):

@@ -53,6 +53,9 @@ WHEEL_URL = ("https://files.pythonhosted.org/packages/8b/a8/"
              f"92e278093df40fde4c4bfd6572704bb8f398d6a2280d8c82cb5efaf12047/{WHEEL}")
 ASSET_HOSTS = ("release-assets.githubusercontent.com",)  # where a GitHub release file is sent on to (a 302)
 HUB = "https://huggingface.co"  # the Hugging Face Hub: its API for a lookup (models.py), its pages for people
+# where the Hub sent a model's large files on to when the figures read one: it names them per request, in an answer's
+# Location and Link (figures/vllm.md Hosts, Not read 7). hf reaches them on a download; the plugin asks none of them
+HUB_STORAGE = ("us.aws.cdn.hf.co", "cas-server.xethub.hf.co")
 # every host the install reaches, said before it: uv's archive (GitHub and its asset host), uv's Python (Astral's
 # mirror first, GitHub after a failure), the wheel and the packages (PyPI), PyTorch's cu130 index and its files, and
 # FlashInfer's kernels (its index, whose rows link to GitHub's release files)
@@ -60,13 +63,19 @@ HOSTS = ("github.com", "release-assets.githubusercontent.com", "releases.astral.
          "files.pythonhosted.org", "download.pytorch.org", "download-r2.pytorch.org", "flashinfer.ai")
 
 # -- sizes, room and time (figures/vllm.md table 6, Notes 1 to 3) ------------------------------------------------------
-READ_BYTES = 6_497_397_737 + UV_SIZE + 34_709_145  # the 40 files read, uv's archive and its Python: a floor (6.1 GiB)
+PYTHON_BYTES = 34_709_145  # uv 0.13.8's CPython 3.12.16 for Linux x86-64, the archive uv fetches (figures/uv.md)
+READ_BYTES = 6_497_397_737 + UV_SIZE + PYTHON_BYTES  # the 40 files read, uv's archive and its Python: a floor (6.1 GiB)
 ABOUT = 7 << 30  # an estimate said as one: its makers publish no total, and 79 of its requirements were not read
-NEED_FREE = 20 << 30  # free room asked for before an install: its downloads, uv's cache and the environment beside them
+ON_DISK = 10 << 30  # what the install takes on disk once whole: an estimate (no figure says it: vllm.md Not read 2)
 PACKAGES_BYTES = 820_595_976 + 2_202_848_471 + 164_559_252  # what uv takes beside the wheel: PyTorch, NVIDIA, GPU pins
 KERNELS_BYTES = 2_973_032_900  # what `vllm download-kernels` takes: FlashInfer's cubin and its six cu130 providers
 RATE = 250_000  # bytes a second: 2 Mbit/s, the slowest line a step is given the time for
 MARGIN = 1.5  # what is not read (the requirements' own) is given half again
+# The most an install holds at once: uv keeps each package in its cache and copies it into the environment
+# (UV_LINK_MODE=copy), and its cache goes only once the install is put in use, so then both lie side by side, each the
+# on-disk estimate given half again, beside the two files fetched here and uv's Python (30.4 GiB)
+PEAK = 2 * int(ON_DISK * MARGIN) + WHEEL_SIZE + UV_SIZE + PYTHON_BYTES
+NEED_FREE = -(-PEAK // (1 << 30)) << 30  # the free room asked for before an install: the peak in whole GiB (31 GiB)
 
 
 def seconds_for(size: int) -> float:
@@ -75,7 +84,7 @@ def seconds_for(size: int) -> float:
     return float(max(600, math.ceil(size * MARGIN / RATE / 600) * 600))
 
 
-VENV_S = seconds_for(34_709_145)  # uv's Python, unpacked
+VENV_S = seconds_for(PYTHON_BYTES)  # uv's Python, unpacked
 WHEEL_S = seconds_for(WHEEL_SIZE)
 PACKAGES_S = seconds_for(PACKAGES_BYTES)
 KERNELS_S = seconds_for(KERNELS_BYTES)
@@ -96,7 +105,8 @@ PARTS = (f"uv {UV} ({UV_FILE}, from GitHub) and a {PYTHON_SAID} of its own, then
          "from PyPI) with PyTorch 2.14.0 built for CUDA 13.0 (555 MB, from PyTorch's own index), NVIDIA's CUDA 13 "
          "runtime (2.2 GB, from PyPI) and the packages vLLM pins, then FlashInfer's GPU kernels, up to 3.0 GB from "
          "flashinfer.ai and GitHub by `vllm download-kernels` (its makers publish no total: the size said is an "
-         "estimate, and it takes some 10 GB on disk)")
+         f"estimate, and it takes some 10 GB on disk; {size_words(NEED_FREE)} free is asked for, since uv's cache lies "
+         "beside the environment until the install is whole)")
 CHECKED = ("uv's archive and the vLLM wheel are checked against the sha256 pinned in this plugin; what uv and "
            "FlashInfer's installer take from PyPI, PyTorch's index and FlashInfer's index comes over https as those "
            "indexes give it, and no sum pinned here checks it.")
@@ -196,8 +206,17 @@ def program(p, have: Installed | None = None) -> tuple[str, ...]:
 
 
 def hf_of(have: Installed) -> Path:
-    """Hugging Face's hf command, beside the vllm of an install (huggingface_hub comes with vLLM)."""
-    return Path(have.path).parent / "hf"
+    """Hugging Face's hf command of an install's environment (huggingface_hub comes with vLLM): beside its vllm; or,
+    where that vllm is a link into an environment of its own (pipx's and `uv tool`'s ~/.local/bin/vllm, which leave hf
+    in the tool's environment), beside the program it leads to. The first of the two when neither holds one."""
+    beside = Path(have.path).parent / "hf"
+    if beside.is_file():
+        return beside
+    try:
+        real = Path(os.path.realpath(have.path)).parent / "hf"
+    except (OSError, ValueError):
+        return beside
+    return real if real.is_file() else beside
 
 
 # -- where it runs -----------------------------------------------------------------------------------------------------
@@ -241,7 +260,9 @@ def package(p) -> Package | None:
     """What Install brings: on Linux x86-64 (WSL 2 included) vLLM 0.33.0 and what it needs; elsewhere none."""
     if p.system != "linux" or str(p.here.machine() or "").strip().lower() not in ("x86_64", "amd64"):
         return None
-    keeps = f"Its models ({p.home / 'models'}), its logs and your instances stay."
+    keeps = (f"Its compile caches ({p.home / 'cache'}) are deleted with it, so each model's next first start compiles "
+             f"again, for minutes; its models ({p.home / 'models'}), its logs, its configuration folder and your "
+             "instances stay.")
     return Package("vLLM", VERSION, ABOUT, LICENCE, HOSTS, parts=PARTS, keeps=keeps, pin=PIN, checked=CHECKED)
 
 
@@ -303,8 +324,10 @@ def _gpu_checked(p, say) -> None:
 def _room(p) -> None:
     free = p.here.free_at(p.home)
     if free < NEED_FREE:
-        raise Refusal(f"vLLM's install needs about {size_words(NEED_FREE)} free in {p.home} (its downloads, uv's cache "
-                      f"and the environment), and {size_words(free)} is free there")
+        raise Refusal(f"vLLM's install needs about {size_words(NEED_FREE)} free in {p.home}, and {size_words(free)} is "
+                      "free there: at its peak uv's cache and the environment lie side by side (uv copies each package "
+                      f"out of its cache, which goes once the install is in use), some {size_words(ON_DISK)} each by "
+                      "an estimate, given half again, beside the files fetched for it")
 
 
 def _run_step(p, argv, log, *, env, timeout, cancel, cwd, what: str) -> None:
@@ -344,8 +367,9 @@ def install_into(p, log, cancel) -> list[str]:
     venv = uv.venv(program_uv, venv_in(folder), PYTHON, env=env, log=log, cancel=cancel, seed=True, timeout=VENV_S,
                    stream=runner)
     wheel = p.fetch(wheel_source(), downloads, log=log, cancel=cancel, timeout=WHEEL_S)
-    say(f"{WHEEL} is checked against the sha256 pinned in this plugin; what it needs, uv takes as its indexes give "
-        "it, over https")
+    say(f"{WHEEL} is checked against the size and sha256 pinned in this plugin. uv's line below, \"no sum pinned here "
+        "checks it\", is true of what uv takes for it from PyPI and PyTorch's index (PyTorch, NVIDIA's CUDA runtime "
+        "and the packages vLLM pins): those come over https as the indexes give them")
     uv.pip_install(program_uv, venv, str(wheel), env=env, log=log, cancel=cancel, extra=(f"--torch-backend={TORCH}",),
                    timeout=PACKAGES_S, stream=runner)
     info = venv / "lib" / f"python{PYTHON}" / "site-packages" / f"vllm-{VERSION}.dist-info"

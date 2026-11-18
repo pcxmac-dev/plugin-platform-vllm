@@ -11,7 +11,7 @@ from liminal_libs import instances, mounts
 from liminal_libs.machines import children
 from liminal_libs.machines.endpoint import Endpoint
 from liminal_libs.machines.modelserver import Instance
-from plugin_platform_vllm import server
+from plugin_platform_vllm import release, server
 
 from conftest import KEY, data, make_install, make_model
 
@@ -203,6 +203,8 @@ def test_start_and_share_words_say_what_it_holds_and_what_its_key_does_not_guard
     share = p.share_words(instance)
     assert "/v1, /v2, /inference and /cohere" in share and "/invocations (the same inference)" in share
     assert share.startswith("Every machine that reaches this one's port 8000")
+    # what anyone who reaches the port can do besides asking it (vLLM 0.33.0's own security page names them)
+    assert "/abort_requests" in share and "/update_weights (which changes the model's weights)" in share
 
 
 def test_what_leaves_this_machine_is_said(world):
@@ -211,6 +213,8 @@ def test_what_leaves_this_machine_is_said(world):
                          "Its API pages"}
     assert "stats.vllm.ai" in rows["Usage statistics"][2] and "edge.urm.nvidia.com" in rows["NVIDIA's kernels"][2]
     assert "with a lookup and a download alone" in rows["Hugging Face"][2]
+    # a model's files come from the storage the Hub sends each one on to, named per request
+    assert all(host in rows["Hugging Face"][2] for host in release.HUB_STORAGE) and release.HUB_STORAGE
     assert rows["Install"][1] == "on your click"
     assert {r[0]: r for r in server.leaves(world.plugin("windows"))["rows"]}["Install"][1] == "nothing installs here"
 

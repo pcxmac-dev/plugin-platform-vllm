@@ -222,10 +222,12 @@ def start_words(p, instance) -> str:
 
 
 def share_words(p, instance) -> str:
-    """What sharing a vLLM beyond this machine means, after the base's words."""
-    return ("vLLM's key guards only the paths under /v1, /v2, /inference and /cohere: its /invocations (the same "
-            "inference), /tokenize, /metrics and /pause answer without it, and its makers say the key alone does not "
-            "secure it. Share it only on a network you trust.")
+    """What sharing a vLLM beyond this machine means, after the base's words (vLLM 0.33.0's security page names the
+    paths its key leaves open, and what anyone who reaches them can do)."""
+    return ("vLLM's key guards only the paths under /v1, /v2, /inference and /cohere. Its other paths answer without "
+            "it, among them /invocations (the same inference), /tokenize, /metrics, /pause and /abort_requests (which "
+            "halt or end what others asked) and /update_weights (which changes the model's weights), and its makers "
+            "say the key alone does not secure it. Share it only on a network you trust.")
 
 
 def _models(p, instance, rows) -> list[dict]:
@@ -294,8 +296,9 @@ def leaves(p) -> dict:
          "10 minutes unless told not to; a found or remote vLLM's statistics are its own setting there"],
         ["Hugging Face", "asked by Look up and Download only",
          "a server is started offline: no check for newer files, no telemetry. The Hub's API is asked for a model's "
-         "size, files and licence when you look it up; your token, where you keep one, goes with a lookup and a "
-         "download alone"],
+         "size, files and licence when you look it up; a download's files come from huggingface.co and the storage it "
+         f"sends each one on to, which it names per request ({' and '.join(release.HUB_STORAGE)} when this plugin "
+         "was built); your token, where you keep one, goes with a lookup and a download alone"],
         ["hf's own asks", "update check off (HF_HUB_DISABLE_UPDATE_CHECK=1), telemetry off",
          "hf asks huggingface.co once a day at most for its list of agent harnesses, to choose how it prints: nothing "
          "switches that off but its offline mode, in which it cannot download"],

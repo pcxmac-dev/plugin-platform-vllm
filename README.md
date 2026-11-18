@@ -64,7 +64,8 @@ home/downloads/                 the archives, uv's cache while an install runs (
 ```
 
 1. Refused in words before anything is downloaded: no NVIDIA card read by nvidia-smi; a driver older than 580 (CUDA
-   13's own floor; under WSL it is Windows' driver, updated there); less than 20 GB free.
+   13's own floor; under WSL it is Windows' driver, updated there); less than 31 GB free (the install's peak, below);
+   a model being downloaded (Cancel it first).
 2. uv's archive, `uv-x86_64-unknown-linux-gnu.tar.gz` of uv 0.13.8, from its GitHub release (sent on to GitHub's
    release-assets host), checked against its pinned size (16,855,069 bytes) and sha256, unpacked (its one folder left
    out).
@@ -82,25 +83,32 @@ home/downloads/                 the archives, uv's cache while an install runs (
 
 Every command runs windowless with its whole environment made here: the platform's without uv's, pip's, Python's,
 vLLM's, the Hub's and Transformers' own variables and without any pair of Liminal's, uv's settings over it (no
-configuration file of yours or of a folder read, no Python of the system's used, nothing written outside the install's
-folder), vLLM's statistics and the Hub's telemetry off.
+configuration file of yours or of a folder read, no Python of the system's used, and by uv's source nothing written
+outside the install's folder, which a first real run is to confirm), vLLM's statistics and the Hub's telemetry off.
 
 **What is checked against a sum pinned here**: uv's archive and the vLLM wheel. What uv and FlashInfer's installer take
 from PyPI, PyTorch's index and FlashInfer's index comes over https as those indexes give it, and no sum pinned here
-checks it: the install's words say so. **Its size**: its makers publish no total; the 40 largest files of it, read
-from the makers' metadata, already come to 6.1 GiB, so "about 7.0 GB" is an estimate, said as one, and some 10 GB on
-disk. Each step is given the time its bytes take at 2 Mbit/s, half again.
+checks it: the install's words say so, and the plugin's line before uv's own says which of the two covers what.
+**Its size**: its makers publish no total; the 40 files read from the makers' metadata already come to 6.1 GiB, so
+"about 7.0 GB" is an estimate, said as one, and some 10 GB on disk. **Its room**: uv keeps each package in its cache and
+copies it into the environment, and the cache goes only once the install is in use, so at the install's peak both lie
+side by side: twice the 10 GB, half again (as what is not read is), beside the files fetched, which comes to the 31 GB
+free asked for before anything is downloaded. Each step is given the time its bytes take at 2 Mbit/s, half again.
 
 The hosts said before an install: github.com, release-assets.githubusercontent.com, releases.astral.sh, pypi.org,
 files.pythonhosted.org, download.pytorch.org, download-r2.pytorch.org and flashinfer.ai.
 
 **Update** is Install again once a newer plugin pins a newer vLLM; nothing looks for a newer release by itself.
-**Uninstall** is asked twice: the install, its downloads and vLLM's compile caches (`home/cache`) are removed; its
-models (`home/models`), its logs, its configuration folder and your instances stay; what FlashInfer and Triton may have
-compiled into ~/.cache (flashinfer) and ~/.triton is said as yours to remove.
+**Uninstall** is asked twice: the install, its downloads and vLLM's compile caches (`home/cache`) are removed, which its
+first confirmation says (each model's next first start compiles again); its models (`home/models`), its logs, its
+configuration folder and your instances stay; what FlashInfer and Triton may have compiled into ~/.cache (flashinfer)
+and ~/.triton is said as yours to remove. Install… and Uninstall… wait while a model is being downloaded: their buttons
+say so, and an ask is refused in those words.
 
 **A vllm of your own** on this Linux's PATH is found and used as it is to serve local instances (its version read from
-its environment's files), and is never updated, replaced or removed from here.
+its environment's files), and is never updated, replaced or removed from here. Its models are downloaded with the hf of
+its environment: the one beside it, or, where it is a link into a tool's own environment (pipx's and `uv tool`'s
+~/.local/bin/vllm), the one beside the program the link leads to.
 
 ## Instances and servers
 
@@ -135,8 +143,9 @@ the only value that counts, and a `do_not_track` file in its configuration folde
 the plugin's folder (`VLLM_CACHE_ROOT`, `VLLM_CONFIG_ROOT`, `HF_HOME`); its output unbuffered, so its log shows its
 progress as it comes; its key by environment alone (`VLLM_API_KEY`), never on its command line. Never `--api-key`,
 `--hf-token`, `--trust-remote-code`, `--enable-log-requests` or `VLLM_SERVER_DEV_MODE`. Sharing says what vLLM's key
-does not guard: only the paths under /v1, /v2, /inference and /cohere are; /invocations (the same inference),
-/tokenize, /metrics and /pause answer without it.
+does not guard: only the paths under /v1, /v2, /inference and /cohere are; among its other paths /invocations (the same
+inference), /tokenize, /metrics, /pause, /abort_requests (which halt or end what others asked) and /update_weights
+(which changes the model's weights) answer without it, as vLLM 0.33.0's security page lists them.
 
 vLLM has no load or unload: Start and Stop are its load and unload. A start holds its share of the GPU's memory until
 it stops, used or not, and a first start compiles for minutes before it answers (a start is "starting" for up to 15
@@ -155,15 +164,21 @@ this machine's GPU, Try it…), shows:
   licence and its gate (`GET /api/models/{repo}`) and its exact size (`GET /api/models/{repo}/treesize/main`, the
   Hub's documented size of a folder), with what fits this GPU. It needs nothing installed. A lookup is kept an hour,
   12 at most, newest first; Clear forgets them.
-- **Download…** (a job, Cancel stops it, 6 hours at most): refused plainly before its first line where vLLM is not
-  installed here, the model was not looked up, it is gated and no token is kept, or the folder has not the room;
-  then asked a second time with its size, its files, its licence and where its words are, from the lookup alone. vLLM's
-  own `hf download <repo> --quiet` downloads it, told its folder, its telemetry, its update check, its progress bars and
-  the Hub's shared store of files off; its progress is said from the folder's bytes every 2 s. Cancelled, what came
-  stays in the folder as hf's .incomplete files, and Delete… removes it.
+- **Download…** (a job, Cancel stops it, 6 hours at most): refused plainly before its first line where the plugin's
+  folder (or its models folder, through a link) is on another system's drive, vLLM is not installed here, the model
+  was not looked up, it is gated and no token is kept, or the folder has not the room; then asked a second time with its
+  size, its files, its licence and where its words are, from the lookup alone. vLLM's own `hf download <repo> --quiet`
+  downloads it from huggingface.co and the storage the Hub sends each file on to, started in the models folder (made
+  first: a vllm of your own makes nothing of the plugin's folder), told its folder, its telemetry, its update check,
+  its progress bars and the Hub's shared store of files off; its progress is said from the folder's bytes every 2 s.
+  Cancelled, what came stays in the folder as hf's .incomplete files, and Delete… removes it. Turning the plugin off
+  (or the platform stopping) cancels it too, whatever was asked meanwhile.
 - **Downloaded here**: read from the folder itself, every minute at most: each repository's size (each file counted once
-  through its links), what fits its share of the card, which instances serve it, Serve it… (Change… of the instance
-  shown, or Add an instance… with the model filled in) and Delete… (refused while a running server serves it).
+  through its links), what fits its share of the card, which instances serve it, Serve it… and Delete… (refused while a
+  running server serves it, or with the folder on another system's drive). Serve it… opens Change… of the instance
+  shown as its own Change… does, its port, its GPU share and its tool call parser its own, the model filled in, and the
+  name it answers to and its context left empty, so they follow the new model (they can be typed there again); with no
+  local instance shown it opens Add an instance… with the model filled in.
 - For an instance elsewhere (found or remote): that it is not started, stopped, set up or given a model from here, and
   that whether it reports usage statistics is its own setting, which cannot be told from here.
 
@@ -178,8 +193,10 @@ line), and to no server; where none is kept, hf is told to send none at all.
 ## What leaves this machine
 
 Main's table **What leaves this machine** says it: vLLM's usage statistics (off for a server started here; a found or
-remote one's are its own setting); Hugging Face, asked by Look up and Download only (a server is started offline);
-hf's own once-a-day ask for its list of agent harnesses, which nothing but its offline mode switches off; NVIDIA's host,
+remote one's are its own setting); Hugging Face, asked by Look up and Download only (a server is started offline), a
+download's files coming from huggingface.co and the storage it sends each file on to, which it names per request
+(us.aws.cdn.hf.co and cas-server.xethub.hf.co when this plugin was built); hf's own once-a-day ask for its list of agent
+harnesses, which nothing but its offline mode switches off; NVIDIA's host,
 which a vLLM without FlashInfer's kernels (a found install, perhaps) asks at its start; the install's sources, on your
 click; and vLLM's API pages, off.
 
@@ -192,7 +209,8 @@ What it shares with the rest of the app, as the Internal API tab (liminal-libs 1
   `boot`, `log_of`, `models`, `try_it`, `serving` and `models_of` (ModelServer's), of which `serving` and `models_of`
   are the services other plugins ask (`SERVICE_HOOKS`), and `serving` is answered here with the served names;
 - its own: `find` (a read, `READ_HOOKS`), `clear_found`, `pull` (a job its user may cancel: `JOB_HOOKS`,
-  `CANCEL_HOOKS`; held off while an install or an uninstall runs: `START_HOOKS`) and `delete_model`;
+  `CANCEL_HOOKS`; held off while an install or an uninstall runs: `START_HOOKS`; and holding `install` and
+  `uninstall` off while it runs, in its words) and `delete_model`;
 - what it asks of other plugins: the base's, each other inference plugin's `serving`, for the ports their instances
   hold (`ASKS`);
 - what it keeps through the login beside its key (`KEEPS`): its instances, and each instance's key as its own pair.
@@ -203,12 +221,13 @@ Eight cards (`apis.py`), each with its maker's pages (vLLM's under `/en/v0.33.0/
 the API named with what the plugin does with it, and its calls, those it makes and others worth knowing:
 
 - **vLLM's server API**: `GET /version`, `GET /v1/models`, `GET /health`, `POST /v1/chat/completions` (Try it…), and
-  the rest of it (metrics, tokenize, completions, responses, Anthropic's messages, embeddings, invocations, pause,
-  sleep).
+  the rest of it (metrics, tokenize, completions, responses, Anthropic's messages, embeddings, invocations, its
+  operational controls: pause, abort_requests, update_weights, sleep).
 - **vllm, the command**: `vllm serve` and `vllm download-kernels`; its usage statistics and environment variables.
 - **uv**: its pinned archive, `uv venv`, `uv pip install`.
 - **hf, Hugging Face's command**: `hf download` (Download…); its cache and its switches.
-- **Hugging Face Hub API**: a model's information and its size, for Look up.
+- **Hugging Face Hub API**: a model's information and its size, for Look up; the storage it sends a download's files
+  on to.
 - **The package indexes**: PyPI (the wheel, fetched by the plugin), PyTorch's cu130 index, FlashInfer's index, the
   Python builds.
 - **nvidia-smi**: `--query-gpu` for the GPU table, what fits and the install's driver check.
@@ -241,16 +260,21 @@ answers as the build's figures read them (Qwen/Qwen3-0.6B) and vLLM's answers in
 - `test_contract.py`: the class contract, the AI section and the Inference group, the hook set, the jobs, the icon,
   the version and the floor, the Internal API's words, one run state across copies.
 - `test_apis.py`: the cards sound; the calls they say it makes exactly its modules' `CALLS`; every host it names on a
-  card; no outside address outside apis.py and release.py; no line over 120 characters; facts that ask nothing.
-- `test_release.py`: what is offered on each system and why not; what is installed (this plugin's, a found one, none);
-  the install over stand-ins (both pinned files checked, the commands in order with their whole environments); every
-  refusal and failure; a cancel; the uninstall.
+  card; what the server's key does not guard; no outside address outside apis.py and release.py; what only a real run
+  shows listed as such here; no line over 120 characters; facts that ask nothing.
+- `test_release.py`: the pins against the figures read from the makers' release metadata (the only test that sees
+  them: the others stand their sums in); what is offered on each system and why not; what is installed (this plugin's,
+  a found one, none); the install over stand-ins (both pinned files checked, the commands in order with their whole
+  environments, which sum covers what of the wheel); every refusal and failure, the room for the install's peak among
+  them; a cancel; the uninstall and its words.
 - `test_server.py`: the settings; the command line and the environment for each setting; the key by environment alone;
-  every refusal; a start; what the harnesses are told; what an instance answers.
-- `test_models.py`: lookups, downloads (refusals, the second confirmation from the lookup alone, hf's environment, a
-  token kept and out of every line, a failure, a cancel, the progress), the models folder, deletes, what fits.
-- `test_page.py`: Main asking and running nothing; the two tables on each system; the Models tab; every form its hook's
-  arguments; no key or token in any answer; the command line.
+  every refusal; a start; what the harnesses are told; what an instance answers; what sharing and the Hub mean.
+- `test_models.py`: lookups, downloads (refusals, another system's drive among them, the second confirmation from the
+  lookup alone, hf's environment and the folder it is started in, a token kept and out of every line, a failure, a
+  cancel, the plugin turned off, Install and Uninstall waiting, the progress, a vllm of yours through a link), the
+  models folder, deletes, what fits.
+- `test_page.py`: Main asking and running nothing; the two tables on each system; the Models tab, Serve it… as the page
+  opens and sends it; every form its hook's arguments; no key or token in any answer; the command line.
 
 ```
 PYTHONPATH=src python -m pytest -q -p no:cacheprovider
@@ -266,9 +290,14 @@ tried by the user's own clicks on the Linux platform after landing (an install, 
 
 - That GitHub still sends uv's release file on to release-assets.githubusercontent.com alone (a redirect to another host
   is refused, in words), and that uv 0.13.8 takes its CPython from releases.astral.sh or GitHub as its source says.
+- That uv's own download of its Python writes nothing outside the install's folder (no link in ~/.local/bin, no entry
+  anywhere else): that is read from uv's source alone (the figures' uv N5).
 - That `uv pip install <the wheel's path> --torch-backend=cu130` resolves vLLM 0.33.0's requirements as the figures
-  read them (torch 2.14.0+cu130 from PyTorch's index, NVIDIA's runtime from PyPI); the sizes, the time each step takes
-  and the room on disk the install leaves (the 7.0 GB and 10 GB are estimates; 20 GB free is asked for).
+  read them (torch 2.14.0+cu130 from PyTorch's index, NVIDIA's runtime from PyPI); the sizes, the time each step
+  takes and the room the install takes on disk at its peak, uv's cache and the environment side by side (the 7.0 GB
+  and the 10 GB are estimates; 31 GB free is asked for).
+- The hosts a model's files come from: the Hub sends each file on to storage it names per request, us.aws.cdn.hf.co
+  and cas-server.xethub.hf.co in the one answer the figures read.
 - That FlashInfer's installer takes the plugin's uv from PATH (it does when the environment's pyvenv.cfg names uv), and
   which of its cu130 providers the kernels' shim requires (all six are counted).
 - That vLLM 0.33.0 serves a model from the plugin's models folder offline (`HF_HUB_OFFLINE=1` with `HF_HOME` there), on

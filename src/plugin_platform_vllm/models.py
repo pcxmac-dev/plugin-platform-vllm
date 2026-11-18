@@ -12,12 +12,15 @@ Hugging Face's layout), and:
   folder, its telemetry and its update check off and the Hub's shared store of files off (each model's files stay in
   its own folder, so a delete frees them), the user's Hugging Face token given only where one is kept (as HF_TOKEN,
   never on a command line), its progress said from the folder's bytes every 2 s, Cancel ending hf (what came stays
-  in the folder, as hf leaves it).
+  in the folder, as hf leaves it), and so does turning the plugin off. The folder is made before hf is started in it.
 - **Lists** what is downloaded (`cached`), read from the folder itself every 60 s at most: each repository's files,
   counted once each through their links, and whether a download of it was stopped (its .incomplete files).
 - **Deletes** one (`delete_model`), refused while a running server of this plugin serves it.
 
-A server is then started with one of them (its instance's Model setting, or "Serve it…" from the table), offline."""
+Each system keeps its own models on its own disk: with the folder on another system's drive (mounts.foreign), a
+download and a delete are refused in words, as Install and Start are. A server is then started with one of them (its
+instance's Model setting, or "Serve it…" from the table, which opens Change… with the instance's own port and
+settings and the model filled in), offline."""
 from __future__ import annotations
 
 import os
@@ -27,6 +30,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from liminal_libs import mounts
 from liminal_libs.machines import children, download
 from liminal_libs.machines.ai import ACCEPT_LICENCE, Refusal, exactly
 from liminal_libs.machines.endpoint import EndpointError, Endpoint, Progress
@@ -52,6 +56,33 @@ PLACEHOLDER = "Qwen/Qwen3-0.6B, or any org/name of Hugging Face's"
 HF_DROP = ("HF_*", "HUGGING_FACE_HUB_TOKEN", "HUGGINGFACE_*", "VLLM_*", "TRANSFORMERS_*", "PYTHON*", "VIRTUAL_ENV",
            "CONDA_*")
 TOKEN_VARIABLE = "HF_TOKEN"
+# a local instance's settings that are its model's own: Serve it… leaves them empty, so they follow a new model (the
+# name it answers to, its repository's last part; its context, the model's own length)
+FOLLOW = ("served", "context")
+
+
+def _away(p) -> str:
+    """"" or why this system does not fill or empty the models folder: the plugin's folder (home_problem), or its
+    models folder through a link, on another system's drive (mounts.foreign), whose models are that system's to keep.
+    A mount table read, nothing run."""
+    trouble = p.home_problem()
+    if trouble:
+        return trouble
+    try:
+        mounts.owner_only(hub(p), "vLLM's models are downloaded and deleted by the system whose disk holds them")
+    except mounts.NotHere as e:
+        return " ".join(str(e).split())
+    except Exception:  # noqa: BLE001 - a path that cannot be judged is this system's (home_problem's rule)
+        return ""
+    return ""
+
+
+def downloading(p) -> str:
+    """"" or, while a model is being downloaded, that in words: what Install… and Uninstall… wait for, since vLLM's
+    own hf runs from the environment they would change."""
+    with p._rt.lock:
+        busy = p._rt.pulling
+    return f"{busy} is being downloaded by vLLM's hf: Cancel it in its panel first, or let it end" if busy else ""
 
 
 @dataclass(frozen=True)
@@ -392,19 +423,25 @@ class _Panel:
 
 
 def pull(p, model, accept_licence=False, log=None) -> dict:
-    """A model downloaded into this plugin's models folder as a job: refused before its first line where vLLM is not
-    installed here, the name is none, it was not looked up, it is gated and no token is kept, or the folder has not
-    the room; then asked a second time with its size and licence from the lookup (accept_licence)."""
+    """A model downloaded into this plugin's models folder as a job: refused before its first line where the name is
+    none, vLLM does not run here, the folder is on another system's drive, vLLM is not installed here, it was not
+    looked up, it is gated and no token is kept, or the folder has not the room; then asked a second time with its
+    size and licence from the lookup (accept_licence). Its panel is kept in a slot of its own (`pull_panel`), so
+    turning the plugin off cancels it whatever else was asked meanwhile."""
     repo = server.repository(model)
     here = p.runs_here()
     if here:
         raise Refusal(here)
+    away = _away(p)
+    if away:
+        raise Refusal(away)
     have = p.installed()
     if have is None:
         raise Refusal("install vLLM first (Install…): its own hf command downloads its models")
     hf = release.hf_of(have)
     if not hf.is_file():
-        raise Refusal(f"there is no hf beside {have.path}: Hugging Face's command comes with vLLM's environment")
+        raise Refusal(f"there is no hf in the environment of {have.path}: Hugging Face's command comes with vLLM's "
+                      "environment")
     found = lookup(p, repo)
     if found is None:
         raise Refusal(f"look {repo} up first (Find a model): its size and licence are read before a download")
@@ -426,23 +463,28 @@ def pull(p, model, accept_licence=False, log=None) -> dict:
     with p._rt.lock:
         if p._rt.pulling:
             raise Refusal(f"{p._rt.pulling} is being downloaded: one download at a time")
-        p._rt.pulling = found.model
-        mine = p._rt.job is None
-        if mine:
-            p._rt.job = panel  # a detach cancels it, as the page's Cancel does
+        # its own slot, never the base's (an install's, which every install or uninstall asked empties, refused or not):
+        # turning the plugin off cancels it, as the page's Cancel does
+        p._rt.pulling, p._rt.pull_panel = found.model, panel
     try:
         return _download(p, found, hf, token, panel)
     finally:
         with p._rt.lock:
             p._rt.pulling = ""
-            if mine and p._rt.job is panel:
-                p._rt.job = None
+            if p._rt.pull_panel is panel:
+                p._rt.pull_panel = None
         forget_cache(p)
 
 
 def _download(p, found: Found, hf: Path, token: str, panel) -> dict:
-    target = _folder_of(p, found.model)
-    panel(f"{found.model} is downloaded from {WHERE} by vLLM's hf command into {hub(p)}; nothing is started")
+    target, folder = _folder_of(p, found.model), hub(p)
+    panel(f"{found.model} is downloaded from {WHERE} (and the storage it sends each file on to) by vLLM's hf command "
+          f"into {folder}; nothing is started")
+    try:  # (a vllm of the user's own makes nothing of this plugin's folder: hf is started in this one, made now)
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        return p.said(f"{found.model} was not downloaded: {folder} could not be made ({' '.join(str(e).split())})",
+                      False)
     progress, stop = Progress(panel), threading.Event()
 
     def watch() -> None:
@@ -456,7 +498,7 @@ def _download(p, found: Found, hf: Path, token: str, panel) -> dict:
     watcher.start()
     try:
         code = p.run_whole([str(hf), "download", found.model, "--quiet"], panel, env=hf_environment(p, token),
-                           timeout=PULL_S, cancel=p.cancel_of(panel), cwd=str(p.home), secret=(token,))
+                           timeout=PULL_S, cancel=p.cancel_of(panel), cwd=str(folder), secret=(token,))
     except Cancelled:
         return p.said(f"cancelled: what came of {found.model} stays in {target} (hf's .incomplete files), and "
                       "Delete… removes it", False)
@@ -489,8 +531,12 @@ def _serving(p, repo: str) -> tuple[list[str], list[str]]:
 
 def delete_model(p, model) -> dict:
     """A model's files deleted from this plugin's models folder (its repository's folder, links as links, and its
-    lock files). Refused: not downloaded here; being downloaded; served by a running server of this plugin."""
+    lock files). Refused: the folder on another system's drive; not downloaded here; being downloaded; served by a
+    running server of this plugin."""
     repo = server.repository(model)
+    away = _away(p)
+    if away:
+        raise Refusal(away)
     entry = cached(p, repo, fresh=True)
     if entry is None:
         raise Refusal(f"{repo} is not downloaded here: there is nothing to delete")
@@ -504,14 +550,14 @@ def delete_model(p, model) -> dict:
     lines: list[str] = []
     try:
         freed = download.remove_tree(entry.path, p.home / "models")
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, mounts.NotHere) as e:
         forget_cache(p)
         return p.said(f"{entry.repo} is not deleted whole: {' '.join(str(e).split())}", False)
     locks = hub(p) / ".locks" / entry.path.name
     if os.path.lexists(locks):
         try:
             download.remove_tree(locks, p.home / "models")
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, mounts.NotHere) as e:
             lines.append(f"its lock files could not be removed ({e})")
     if (hub(p) / "blobs").is_dir():
         lines.append(f"{hub(p) / 'blobs'} is a store of files shared between repositories (made by another program's "
@@ -554,7 +600,29 @@ def _find_table(p, shown, can: str) -> dict:
             "actions": [{"hook": "clear_found", "args": [], "title": "Clear", "note": "forgets these lookups"}]}
 
 
+def _serve_cell(p, shown, e: Entry, running) -> tuple[dict, str]:
+    """Serve it… of a repository downloaded here, and why it cannot be asked now ("" when it can). For a local
+    instance shown: Change… of it, opened with its own values as the base's Change… opens it (its port, its share, its
+    parser), its model this one and the settings that are its old model's own (FOLLOW) left empty, so they follow the
+    new one. Otherwise Add an instance… that serves it."""
+    if shown is None or shown.where != "local":
+        return ({"form": "ai-add", "title": "Serve it…", "values": {"where": "local", "model": e.repo},
+                 "label": f"Add an instance that serves {e.repo}"}, "")
+    values = {**p._change_values(shown), "model": e.repo, **dict.fromkeys(FOLLOW)}
+    cell = {"form": "ai-change", "title": "Serve it…", "values": values, "label": f"Serve {e.repo} on {shown.name}",
+            "note": (f"Change… of {shown.name} with {e.repo} as its model, on its own port {p.port_of(shown)}: its "
+                     "GPU share and its tool call parser stay; the name it answers to and its context are left empty, "
+                     "to follow the new model")}
+    if str(shown.settings.get("model") or "").strip().lower() == e.repo.lower():
+        return cell, f"{shown.name} is set to serve it already (Change… on Main changes its settings)"
+    if shown.name in running:
+        return cell, f"stop {shown.name} first: its model is read when it starts"
+    return cell, ""
+
+
 def _cache_table(p, shown, can: str) -> dict:
+    """Downloaded here; `can`: "" or why nothing of it can be asked now (the folder on another system's drive): every
+    Serve it… and Delete… disabled with those words."""
     gpus = p.gpus()
     share, name = _share_shown(p, shown)
     listed = p.kept_instances().instances.values()
@@ -565,15 +633,8 @@ def _cache_table(p, shown, can: str) -> dict:
                  if i.where == "local" and str(i.settings.get("model") or "").strip().lower() == e.repo.lower()]
         sub = ("incomplete: a download was stopped" if e.incomplete else e.why or
                (f"snapshot {e.snapshot[:12]}" if e.snapshot else "no snapshot"))
-        if shown is not None and shown.where == "local":
-            runs = shown.name in running
-            serve = {"form": "ai-change", "title": "Serve it…", "values": {"name": shown.name, "model": e.repo},
-                     "label": f"Serve {e.repo} on {shown.name}"}
-            why = can or (f"stop {shown.name} first: its model is read when it starts" if runs else "")
-        else:
-            serve = {"form": "ai-add", "title": "Serve it…", "values": {"where": "local", "model": e.repo},
-                     "label": f"Add an instance that serves {e.repo}"}
-            why = can
+        serve, why = _serve_cell(p, shown, e, running)
+        why = can or why
         if e.incomplete:
             why = why or "its download is not whole: download it again first"
         if why:
@@ -581,7 +642,9 @@ def _cache_table(p, shown, can: str) -> dict:
         delete = {"form": "model-delete", "title": "Delete…", "values": {"model": e.repo},
                   "label": f"Delete {e.repo}"}
         busy = [u for u in users if u.endswith("(running)")]
-        if busy:
+        if can:
+            delete.update(disabled=True, note=can)
+        elif busy:
             delete.update(disabled=True, note=f"stop {', '.join(u.split(' ')[0] for u in busy)} first: it serves it")
         size = size_words(e.size) + ("" if e.whole else "+")
         rows.append([{"text": e.repo, "sub": sub}, size, fit_words(e.size, gpus, share, name),
@@ -622,10 +685,10 @@ def forms() -> list[dict]:
                      "yes": "Accept and download",
                      "words": "{model} is downloaded under the licence named above. Cancel in the panel stops it."}],
          "confirm": {"title": "Download {model}?", "yes": "Go on",
-                     "words": ("{model} is downloaded from huggingface.co by vLLM's own hf command into this "
-                               "plugin's models folder; nothing is started. Its size and licence are said next, "
-                               "before anything is downloaded. Its progress shows in the panel below; Cancel stops "
-                               "it, and it stops by itself after 6 hours.")}},
+                     "words": ("{model} is downloaded from huggingface.co (and the storage the Hub sends each file on "
+                               "to) by vLLM's own hf command into this plugin's models folder; nothing is started. Its "
+                               "size and licence are said next, before anything is downloaded. Its progress shows in "
+                               "the panel below; Cancel stops it, and it stops by itself after 6 hours.")}},
         {"id": "model-delete", "hook": "delete_model", "title": "Delete a model",
          "fields": [{"name": "model", "label": "Model", "type": "fixed"}],
          "confirm": {"title": "Delete {model}?", "yes": "Delete", "danger": True,
@@ -640,9 +703,10 @@ def page(p, shown, seen) -> dict:
     instance that runs elsewhere, what is not done from here. Files and kept readings, the GPU's kept reading."""
     tables: list[dict] = []
     if not p.runs_here():
+        away = _away(p)
         have = p.installed()
-        can = "" if have is not None else "install vLLM first (Install…): its own hf command downloads"
-        tables += [_find_table(p, shown, can), _cache_table(p, shown, "")]
+        can = away or ("" if have is not None else "install vLLM first (Install…): its own hf command downloads")
+        tables += [_find_table(p, shown, can), _cache_table(p, shown, away)]
     if shown is not None and shown.where != "local":
         tables.append(_elsewhere_table(shown, seen))
     return {"tables": tables, "forms": forms() if tables and not p.runs_here() else [], "actions": []}

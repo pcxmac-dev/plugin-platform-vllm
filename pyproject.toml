@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "plugin-platform-vllm"
+version = "0.1.0"  # the plugin's own release (CHANGELOG.md); the app shows it on the Plugins view
+description = "vLLM for Liminal's platform: installed, started and stopped here, its models downloaded, its stats off."
+readme = "README.md"
+requires-python = ">=3.10"
+# the library it plugs into: the AI plugins' bases (liminal_libs.machines.ai and modelserver: ModelServer, its
+# instances, ports and conflicts, start at boot), the child, download, endpoint, GPU and uv pieces, and vLLM's mark in
+# icons.js, all from 1.62.0
+dependencies = ["liminal-libs>=1.62.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.entry-points."liminal.providers"]
+vllm = "plugin_platform_vllm"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

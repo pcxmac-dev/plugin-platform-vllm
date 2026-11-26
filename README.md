@@ -215,6 +215,15 @@ What it shares with the rest of the app, as the Internal API tab (liminal-libs 1
   hold (`ASKS`);
 - what it keeps through the login beside its key (`KEEPS`): its instances, and each instance's key as its own pair.
 
+Who may ask them (0.1.1; the sweep after the independent review's finding PLT-H1, 2026-11-25): its own changes, `pull`
+and `delete_model`, are the plugin's `PAGE_ONLY_HOOKS` (liminal-libs 1.66.0's word). Another plugin's ask of one is
+refused, and liminal-platform 0.34.0 refuses one over HTTP unless its login shows that you are at the page. Before,
+any program on this PC could ask them with two headers: a downloaded model's files deleted, or one downloaded with
+its licence accepted for you. The base's changes are liminal-libs 1.99.0's to say (on `ModelServer`); `find`,
+`clear_found`, the base's reads and the two services are asked by anyone, as before. The platform's check rests on
+its login's word that your browser is signed in, and a local login signs `secret` and `default` in with no password:
+it does not stop a program on this PC that signs itself in.
+
 ## Its API
 
 Eight cards (`apis.py`), each with its maker's pages (vLLM's under `/en/v0.33.0/`, the pinned release's), every part of

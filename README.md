@@ -208,8 +208,8 @@ What it shares with the rest of the app, as the Internal API tab (liminal-libs 1
   `choose`, `add_instance`, `change_instance`, `remove_instance`, `set_key`, `forget_key`, `share`, `start`, `stop`,
   `boot`, `log_of`, `models`, `try_it`, `serving` and `models_of` (ModelServer's), of which `serving` and `models_of`
   are the services other plugins ask (`SERVICE_HOOKS`), and `serving` is answered here with the served names;
-- its own: `find` (a read, `READ_HOOKS`), `clear_found` (its page's alone since 0.1.2), `pull` (a job its user may
-  cancel: `JOB_HOOKS`,
+- its own: `find` (its page's alone since 0.1.3), `clear_found` (its page's alone since 0.1.2), `pull` (a job its
+  user may cancel: `JOB_HOOKS`,
   `CANCEL_HOOKS`; held off while an install or an uninstall runs: `START_HOOKS`; and holding `install` and
   `uninstall` off while it runs, in its words) and `delete_model`;
 - what it asks of other plugins: the base's, each other inference plugin's `serving`, for the ports their instances
@@ -222,7 +222,9 @@ refused, and liminal-platform 0.34.0 refuses one over HTTP unless its login show
 any program on this PC could ask them with two headers: a downloaded model's files deleted, or one downloaded with
 its licence accepted for you. The base's changes are liminal-libs 1.99.0's to say (on `ModelServer`). Since 0.1.2
 `clear_found` is the page's as well (the user, 2026-11-26: "Yes, closed by default"): it empties the lookups the
-Models tab keeps. `find`, the base's reads and the two services are asked by anyone, as before. The platform's check
+Models tab keeps. Since 0.1.3 `find` is the page's too (the user, 2026-11-26, of reads made with a key:
+"Page-only"): it asks huggingface.co about a name of the asker's choosing, with your Hugging Face token where one is
+kept. The base's reads and the two services are asked by anyone, as before. The platform's check
 rests on its login's word that your browser is signed in, and a local login signs `secret` and `default` in with no
 password: it does not stop a program on this PC that signs itself in.
 

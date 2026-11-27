@@ -52,7 +52,9 @@ def test_what_it_shares_with_the_app_is_declared():
     job and none taking an accept_ argument; what it keeps through the login; each hook it defines says itself in the
     first sentence of its docstring."""
     p = module.MACHINE
-    assert p.READ_HOOKS == ("find",) and set(p.READ_HOOKS) <= set(p.HOOKS)
+    # no reads of its own since 0.1.3: its lookup at the Hub (find) is made with the token, so its page's alone
+    assert "READ_HOOKS" not in type(p).__dict__ and "find" not in p.READ_HOOKS and "find" in p.PAGE_ONLY_HOOKS
+    assert set(p.READ_HOOKS) <= set(p.HOOKS)
     assert not set(p.READ_HOOKS) & set(p.JOB_HOOKS)
     for hook in p.READ_HOOKS:
         assert not [a for a in inspect.signature(getattr(p, hook)).parameters if a.startswith("accept_")]
@@ -78,7 +80,7 @@ def test_its_icon_is_its_makers_mark_drawn_by_the_library():
 
 def test_its_version_and_floor_are_its_pyprojects():
     text = pyproject()
-    assert re.search(r'^version = "([^"]+)"', text, re.M).group(1) == module.__version__ == "0.1.2"
+    assert re.search(r'^version = "([^"]+)"', text, re.M).group(1) == module.__version__ == "0.1.3"
     floor = re.search(r'"liminal-libs>=([0-9.]+)"', text).group(1)
     assert floor == module.MACHINE.LIBS_FLOOR == "1.62.0"
     assert version_tuple(liminal_libs.__version__) >= version_tuple(floor)

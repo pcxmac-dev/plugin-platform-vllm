@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.3 (2026-11-26)
+
+Its lookup at the Hub is asked only from the page too: Liminal's complete review (Monday-list item 14, finding P2-1)
+and the user's word of 2026-11-26 for reads made with a key or rights, "Page-only".
+
+- **`find` is page-only** (`PAGE_ONLY_HOOKS`, beside `pull`, `delete_model` and `clear_found`; no longer in
+  `READ_HOOKS`). It asks huggingface.co about a repository named by the asker (`/api/models/<repo>` and its
+  `/treesize/main`), with your Hugging Face token where one is kept. Until now any plugin, and any program on this
+  machine through the platform, could make it ask about a model of its choosing under your token, with no click.
+  Another plugin's ask and an ask that names no one are refused (403) in words before anything is sent, and
+  liminal-platform asks its login whether you are at the page (401 otherwise). The Models tab's search asks it as the
+  page, as before.
+- The model server's reads and its two services (`serving`, `models_of`) stay as they were.
+
+Tests: a lookup asked by another plugin and by no one is refused, the Hub is not asked and nothing is kept; the page's
+lookup is made with the token as a bearer. They fail when `find` is put back in `READ_HOOKS`. No new requirement.
+
 ## 0.1.2 (2026-11-26)
 
 The lookups forgotten are asked only from the page too. The user, 2026-11-26: "Yes, closed by default" (liminal-libs

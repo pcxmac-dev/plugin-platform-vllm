@@ -3,8 +3,10 @@ hands an ask from any program on this PC to a plugin's hook, so the plugin says 
 page asks (PAGE_ONLY_HOOKS, as liminal-libs 1.66.0's apps/asking.py and liminal-platform 0.34.0 read them): a model
 downloaded into its models folder, and a downloaded model's files deleted. Another plugin's ask of one is refused,
 and so is an ask that names no one: vLLM's hf is not run and no file is deleted. The page's ask does both as before.
-Its lookup (find) and the model server's services are answered to anyone. The lookups forgotten (clear_found) are the
-page's alone too (0.1.2; the user, 2026-11-26: "Yes, closed by default"): a choice of the person at the page. It
+The model server's services are answered to anyone. The lookups forgotten (clear_found) are the page's alone too
+(0.1.2; the user, 2026-11-26: "Yes, closed by default"): a choice of the person at the page. So is its lookup (find,
+0.1.3; the user, 2026-11-26, of reads made with a key: "Page-only"): it asks huggingface.co about a name of the
+asker's choosing with the Hugging Face token kept, so another plugin's ask and one naming no one reach no host. It
 names its own alone: the model server's base says its own (liminal-libs 1.99.0), and the names add up along the
 class line.
 
@@ -23,12 +25,12 @@ from liminal_libs.machines.plugin import MachinePlugin  # noqa: E402
 
 from plugin_platform_vllm import MACHINE, VllmPlugin, models  # noqa: E402
 from conftest import Panel, make_install, make_model  # noqa: E402
-from test_models import REPO, hub  # noqa: E402
+from test_models import GATED, REPO, TOKEN, hub, keep_token  # noqa: E402
 
 HERE = "someone/Odd-Model-7B"  # a model downloaded already: the one to delete
 CHANGES = ("pull", "delete_model")  # what it adds to the model server's changes
-ASKABLE = ("find",)  # a lookup at the Hub
 PAGE_CHOICES = ("clear_found",)  # the lookups kept forgotten: the page's alone since 0.1.2
+PAGE_LOOKUPS = ("find",)  # a lookup at the Hub with the token kept: the page's alone since 0.1.3
 BASES = tuple(getattr(ModelServer, "PAGE_ONLY_HOOKS", ()))  # the base's own (liminal-libs 1.99.0's; none before)
 ASKS = {  # each change as an ask that would be done, a download's licence accepted: an argument the asker sets
     "pull": (REPO, True),
@@ -80,19 +82,19 @@ def attached(world):
     app.detach(p.name)
 
 
-def test_its_own_changes_and_choices_are_said_to_be_asked_only_from_its_page_and_its_lookup_by_anyone():
-    assert VllmPlugin.PAGE_ONLY_HOOKS == (*CHANGES, *PAGE_CHOICES) and set(ASKS) == set(CHANGES)  # its own alone
-    assert set(internal.page_only(MACHINE)) == {*BASES, *CHANGES, *PAGE_CHOICES}  # what the platform reads
+def test_its_own_changes_choices_and_lookup_are_said_to_be_asked_only_from_its_page():
+    assert VllmPlugin.PAGE_ONLY_HOOKS == (*CHANGES, *PAGE_CHOICES, *PAGE_LOOKUPS) and set(ASKS) == set(CHANGES)
+    assert set(internal.page_only(MACHINE)) == {*BASES, *CHANGES, *PAGE_CHOICES, *PAGE_LOOKUPS}  # the platform reads
     assert internal.plugin_only(MACHINE) == ()
     assert [p for p in internal.problems(MACHINE) if "_ONLY_HOOKS" in p] == []  # each a hook of its own
-    assert set(MACHINE.HOOKS) >= {*CHANGES, *PAGE_CHOICES, *ASKABLE}
-    assert not {*CHANGES, *PAGE_CHOICES} & set(getattr(MACHINE, "SERVICE_HOOKS", ()))
-    for hook in (*CHANGES, *PAGE_CHOICES):
+    assert set(MACHINE.HOOKS) >= {*CHANGES, *PAGE_CHOICES, *PAGE_LOOKUPS}
+    assert not {*CHANGES, *PAGE_CHOICES, *PAGE_LOOKUPS} & set(getattr(MACHINE, "SERVICE_HOOKS", ()))
+    for hook in (*CHANGES, *PAGE_CHOICES, *PAGE_LOOKUPS):
         assert asking.refusal(MACHINE, hook, asking.PAGE) == ""
         assert asking.refusal(MACHINE, hook, "neighbour") == (f"vllm's {hook} is asked only from its page, never by "
                                                               "another plugin: neighbour asked it.")
         assert asking.refusal(MACHINE, hook, None).endswith("This ask names no asker: neither the page nor a plugin.")
-    for hook in (*ASKABLE, "status", "serving", "models_of"):  # as before, and what a harness asks of it
+    for hook in ("status", "serving", "models_of"):  # as before, and what a harness asks of it
         assert {asking.refusal(MACHINE, hook, who) for who in (asking.PAGE, "neighbour", None)} == {""}
 
 
@@ -112,8 +114,8 @@ def test_another_plugin_or_no_one_asking_a_change_runs_and_deletes_nothing_and_i
     panel = Panel()
     assert app.from_page("pull", *ASKS["pull"], log=panel)["ok"] and models.cached(p, REPO) is not None
     assert world.streamer.run_of("hf download")["argv"][1:] == ["download", REPO, "--quiet"]
-    # its lookup, asked by another plugin as before; the lookups forgotten only for its page
-    assert neighbour.wants("find", REPO)["ok"] and models.lookups(p) != []
+    # the lookups forgotten only for its page
+    assert models.lookups(p) != []
     for ask in (lambda: neighbour.wants("clear_found"), lambda: app.on_its_own("clear_found")):
         with pytest.raises(asking.AskRefused, match="vllm's clear_found is asked only from its page") as refused:
             ask()
@@ -133,7 +135,26 @@ def test_no_hook_is_left_undeclared():
             for h in internal.declared(MACHINE, word)} | {t.as_dict()["hook"] for t in getattr(MACHINE, "TABS", ())}
     own = [h for h in VllmPlugin.HOOKS if h not in ModelServer.HOOKS]
     assert own == ["find", "clear_found", "pull", "delete_model"] and [h for h in own if h not in said] == []
-    assert set(PAGE_CHOICES) <= set(internal.declared(MACHINE, "PAGE_ONLY_HOOKS"))
-    assert not set(PAGE_CHOICES) & set(internal.declared(MACHINE, "READ_HOOKS"))  # not opened as a read
+    assert {*PAGE_CHOICES, *PAGE_LOOKUPS} <= set(internal.declared(MACHINE, "PAGE_ONLY_HOOKS"))
+    assert not {*PAGE_CHOICES, *PAGE_LOOKUPS} & set(internal.declared(MACHINE, "READ_HOOKS"))  # not opened as a read
     warnings = getattr(conformance, "warnings", None)  # liminal-libs 1.107.0
     assert warnings is None or warnings(MACHINE) == []
+
+
+def test_another_plugin_or_no_one_asking_a_lookup_sends_nothing_to_the_hub_and_its_page_does(attached, world):
+    """0.1.3 (the user, 2026-11-26, of reads made with a key: "Page-only"): a lookup another plugin or an ask naming no
+    one words, of a model of its choosing, is refused before anything is sent: huggingface.co is not asked and the
+    Hugging Face token kept goes nowhere. The page's lookup is made, the token with it, as before."""
+    app, neighbour, p, folder = attached
+    keep_token(p)
+    world.transport.answer("GET", f"/api/models/{GATED}/treesize/main", 200, {"path": "/", "size": 2_471_645_608})
+    sent, kept = len(world.transport.asked), [f.model for f in models.lookups(p)]
+    for ask in (lambda: neighbour.wants("find", GATED), lambda: app.on_its_own("find", GATED)):
+        with pytest.raises(asking.AskRefused, match="vllm's find is asked only from its page") as refused:
+            ask()
+        assert refused.value.status == 403 and refused.value.hook == "find"
+    assert len(world.transport.asked) == sent  # the Hub not asked, the token sent nowhere
+    assert [f.model for f in models.lookups(p)] == kept and models.lookup(p, GATED) is None  # nothing looked up
+    assert app.from_page("find", GATED)["ok"] and models.lookup(p, GATED).size == 2_471_645_608
+    made = world.transport.asked[sent:]
+    assert made and all(a["headers"].get("Authorization") == f"Bearer {TOKEN}" for a in made)

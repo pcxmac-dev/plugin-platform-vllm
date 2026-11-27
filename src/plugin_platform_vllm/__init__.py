@@ -44,7 +44,7 @@ from . import apis, models, release, server
 from .apis import APIS
 from .release import Here
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 __all__ = ["MACHINE", "VllmPlugin", "Here", "__version__"]
 
 ABOUT = ("vLLM on this Linux or another machine: its environment installed, a server per model started and stopped "
@@ -92,15 +92,16 @@ class VllmPlugin(ModelServer):
     JOB_HOOKS = (*ModelServer.JOB_HOOKS, "pull")
     CANCEL_HOOKS = (*ModelServer.CANCEL_HOOKS, "pull")
     START_HOOKS = (*ModelServer.START_HOOKS, "pull")  # a download runs vLLM's hf: no install or uninstall meanwhile
-    READ_HOOKS = ("find",)  # its own reads (the bases' come by themselves): a lookup at the Hub, nothing kept there
     # who may ask its own changes (0.1.1; liminal-libs 1.66.0's word, which liminal-platform 0.34.0 reads): a model
     # downloaded and a downloaded model's files deleted are asked only from its page, never by another plugin nor by
     # an ask that names no one. Its own two alone: the names add up along the class line, so the base's changes (an
     # install, a start, a stop, a key: liminal-libs 1.99.0 says them on ModelServer) are the library's to say. The
     # lookups forgotten (clear_found) are the page's as well (0.1.2; the user, 2026-11-26: "Yes, closed by default"):
     # it empties what the Models tab keeps, a choice of the person at the page. With it every hook says who may ask it
-    # (liminal-libs 1.107.0's conformance.warnings is empty)
-    PAGE_ONLY_HOOKS = ("pull", "delete_model", "clear_found")
+    # (liminal-libs 1.107.0's conformance.warnings is empty). The lookup at the Hub (find) is the page's too (0.1.3;
+    # the user, 2026-11-26, of reads made with a key: "Page-only"): it asks huggingface.co about a name of the
+    # asker's choosing with your Hugging Face token where one is kept, so it is no longer a read anyone may ask
+    PAGE_ONLY_HOOKS = ("pull", "delete_model", "clear_found", "find")
     RUN_STATE = VllmRun
     keys = (TOKEN,)
 

@@ -44,7 +44,7 @@ from . import apis, models, release, server
 from .apis import APIS
 from .release import Here
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 __all__ = ["MACHINE", "VllmPlugin", "Here", "__version__"]
 
 ABOUT = ("vLLM on this Linux or another machine: its environment installed, a server per model started and stopped "
@@ -96,8 +96,11 @@ class VllmPlugin(ModelServer):
     # who may ask its own changes (0.1.1; liminal-libs 1.66.0's word, which liminal-platform 0.34.0 reads): a model
     # downloaded and a downloaded model's files deleted are asked only from its page, never by another plugin nor by
     # an ask that names no one. Its own two alone: the names add up along the class line, so the base's changes (an
-    # install, a start, a stop, a key: liminal-libs 1.99.0 says them on ModelServer) are the library's to say
-    PAGE_ONLY_HOOKS = ("pull", "delete_model")
+    # install, a start, a stop, a key: liminal-libs 1.99.0 says them on ModelServer) are the library's to say. The
+    # lookups forgotten (clear_found) are the page's as well (0.1.2; the user, 2026-11-26: "Yes, closed by default"):
+    # it empties what the Models tab keeps, a choice of the person at the page. With it every hook says who may ask it
+    # (liminal-libs 1.107.0's conformance.warnings is empty)
+    PAGE_ONLY_HOOKS = ("pull", "delete_model", "clear_found")
     RUN_STATE = VllmRun
     keys = (TOKEN,)
 

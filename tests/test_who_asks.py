@@ -3,8 +3,9 @@ hands an ask from any program on this PC to a plugin's hook, so the plugin says 
 page asks (PAGE_ONLY_HOOKS, as liminal-libs 1.66.0's apps/asking.py and liminal-platform 0.34.0 read them): a model
 downloaded into its models folder, and a downloaded model's files deleted. Another plugin's ask of one is refused,
 and so is an ask that names no one: vLLM's hf is not run and no file is deleted. The page's ask does both as before.
-Its lookup (find), the lookups forgotten (clear_found) and the model server's services are answered to anyone. It
-names its own two alone: the model server's base says its own (liminal-libs 1.99.0), and the names add up along the
+Its lookup (find) and the model server's services are answered to anyone. The lookups forgotten (clear_found) are the
+page's alone too (0.1.2; the user, 2026-11-26: "Yes, closed by default"): a choice of the person at the page. It
+names its own alone: the model server's base says its own (liminal-libs 1.99.0), and the names add up along the
 class line.
 
 Asked through the library's own App (its ask names who asks as the platform's does), over this suite's stand-ins
@@ -26,7 +27,8 @@ from test_models import REPO, hub  # noqa: E402
 
 HERE = "someone/Odd-Model-7B"  # a model downloaded already: the one to delete
 CHANGES = ("pull", "delete_model")  # what it adds to the model server's changes
-ASKABLE = ("find", "clear_found")  # a lookup at the Hub, and the lookups kept forgotten
+ASKABLE = ("find",)  # a lookup at the Hub
+PAGE_CHOICES = ("clear_found",)  # the lookups kept forgotten: the page's alone since 0.1.2
 BASES = tuple(getattr(ModelServer, "PAGE_ONLY_HOOKS", ()))  # the base's own (liminal-libs 1.99.0's; none before)
 ASKS = {  # each change as an ask that would be done, a download's licence accepted: an argument the asker sets
     "pull": (REPO, True),
@@ -78,13 +80,14 @@ def attached(world):
     app.detach(p.name)
 
 
-def test_its_own_changes_are_said_to_be_asked_only_from_its_page_and_its_reads_by_anyone():
-    assert VllmPlugin.PAGE_ONLY_HOOKS == CHANGES and set(ASKS) == set(CHANGES)  # its own alone, each named here
-    assert set(internal.page_only(MACHINE)) == {*BASES, *CHANGES}  # what the platform reads: the base's with them
+def test_its_own_changes_and_choices_are_said_to_be_asked_only_from_its_page_and_its_lookup_by_anyone():
+    assert VllmPlugin.PAGE_ONLY_HOOKS == (*CHANGES, *PAGE_CHOICES) and set(ASKS) == set(CHANGES)  # its own alone
+    assert set(internal.page_only(MACHINE)) == {*BASES, *CHANGES, *PAGE_CHOICES}  # what the platform reads
     assert internal.plugin_only(MACHINE) == ()
     assert [p for p in internal.problems(MACHINE) if "_ONLY_HOOKS" in p] == []  # each a hook of its own
-    assert set(MACHINE.HOOKS) >= {*CHANGES, *ASKABLE} and not set(CHANGES) & set(getattr(MACHINE, "SERVICE_HOOKS", ()))
-    for hook in CHANGES:
+    assert set(MACHINE.HOOKS) >= {*CHANGES, *PAGE_CHOICES, *ASKABLE}
+    assert not {*CHANGES, *PAGE_CHOICES} & set(getattr(MACHINE, "SERVICE_HOOKS", ()))
+    for hook in (*CHANGES, *PAGE_CHOICES):
         assert asking.refusal(MACHINE, hook, asking.PAGE) == ""
         assert asking.refusal(MACHINE, hook, "neighbour") == (f"vllm's {hook} is asked only from its page, never by "
                                                               "another plugin: neighbour asked it.")
@@ -109,6 +112,28 @@ def test_another_plugin_or_no_one_asking_a_change_runs_and_deletes_nothing_and_i
     panel = Panel()
     assert app.from_page("pull", *ASKS["pull"], log=panel)["ok"] and models.cached(p, REPO) is not None
     assert world.streamer.run_of("hf download")["argv"][1:] == ["download", REPO, "--quiet"]
-    # its lookups, asked by another plugin as before
-    assert neighbour.wants("find", REPO)["ok"] and neighbour.wants("clear_found")["ok"]
+    # its lookup, asked by another plugin as before; the lookups forgotten only for its page
+    assert neighbour.wants("find", REPO)["ok"] and models.lookups(p) != []
+    for ask in (lambda: neighbour.wants("clear_found"), lambda: app.on_its_own("clear_found")):
+        with pytest.raises(asking.AskRefused, match="vllm's clear_found is asked only from its page") as refused:
+            ask()
+        assert refused.value.status == 403 and refused.value.hook == "clear_found"
+    assert models.lookups(p) != []  # kept
+    assert app.from_page("clear_found")["ok"] and models.lookups(p) == []
     assert isinstance(neighbour.wants("status"), dict) and "instances" in neighbour.wants("serving")
+
+
+def test_no_hook_is_left_undeclared():
+    """0.1.2, closed by default (liminal-libs 1.107.0): every hook it answers says who may ask it, so none is left to
+    the default and the library's conformance has no warning. Its own are read from its words, so that part holds on
+    an older library, whose bases may say less."""
+    from liminal_libs.sources import conformance
+
+    said = {h for word in ("READ_HOOKS", "SERVICE_HOOKS", "PLUGIN_ONLY_HOOKS", "PAGE_ONLY_HOOKS")
+            for h in internal.declared(MACHINE, word)} | {t.as_dict()["hook"] for t in getattr(MACHINE, "TABS", ())}
+    own = [h for h in VllmPlugin.HOOKS if h not in ModelServer.HOOKS]
+    assert own == ["find", "clear_found", "pull", "delete_model"] and [h for h in own if h not in said] == []
+    assert set(PAGE_CHOICES) <= set(internal.declared(MACHINE, "PAGE_ONLY_HOOKS"))
+    assert not set(PAGE_CHOICES) & set(internal.declared(MACHINE, "READ_HOOKS"))  # not opened as a read
+    warnings = getattr(conformance, "warnings", None)  # liminal-libs 1.107.0
+    assert warnings is None or warnings(MACHINE) == []

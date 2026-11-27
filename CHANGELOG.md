@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.2 (2026-11-26)
+
+The lookups forgotten are asked only from the page too. The user, 2026-11-26: "Yes, closed by default" (liminal-libs
+1.107.0: a hook a plugin declares for no one is its page's alone).
+
+- **`clear_found` is page-only** (`PAGE_ONLY_HOOKS`, beside `pull` and `delete_model`). It empties the lookups the
+  Models tab keeps: a choice of the person at the page. Until now any plugin, and any program on this machine through
+  the platform, could ask it. Another plugin's ask and an ask that names no one are refused (403) in words, and
+  liminal-platform asks its login whether you are at the page (401 otherwise).
+- `find` stays a read anyone here may ask (`READ_HOOKS`), and the model server's two services stay other plugins'.
+- Every hook now says who may ask it, so the library's `conformance.warnings` is empty.
+
+Tests: the lookups refused to be forgotten for another plugin and for no one (they are kept), and forgotten for the
+page; a test that no hook is left undeclared. They fail when `clear_found` is taken out of `PAGE_ONLY_HOOKS`, on
+liminal-libs 1.106.0 and on 1.107.0 alike. No new requirement: the word is liminal-libs 1.66.0's.
+
 ## 0.1.1 (2026-11-25)
 
 Its own changes are asked only from the page (`PAGE_ONLY_HOOKS`, liminal-libs 1.66.0's word): the independent review's

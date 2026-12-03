@@ -7,6 +7,9 @@ name = "plugin-platform-vllm"
 version = "0.1.3"  # the plugin's own release (CHANGELOG.md); the app shows it on the Plugins view
 description = "vLLM for Liminal's platform: installed, started and stopped here, its models downloaded, its stats off."
 readme = "README.md"
+# licence: 0BSD (LICENSE; what it means, and what the parts that are not Liminal's ask: LICENSE.md). No `license`
+# key yet: the build floor here, setuptools>=68, predates PEP 639's licence expressions (setuptools 77), so none
+# is declared (D21, 2026-12-03). setuptools puts LICENSE and LICENSE.md in the package's metadata by default.
 requires-python = ">=3.10"
 # the library it plugs into: the AI plugins' bases (liminal_libs.machines.ai and modelserver: ModelServer, its
 # instances, ports and conflicts, start at boot), the child, download, endpoint, GPU and uv pieces, and vLLM's mark in
